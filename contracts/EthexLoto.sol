@@ -61,7 +61,6 @@ contract EthexLoto is Ownable {
     uint256 internal constant MIN_BET = 0.01 ether;
     uint256 internal constant PRECISION = 1 ether;
     uint256 internal constant JACKPOT_PERCENT = 10;
-    uint256 internal constant HOUSE_EDGE = 10;
     
     constructor(address payable jackpot, address payable house, address payable superprize) public payable {
         jackpotAddress = jackpot;
@@ -80,18 +79,19 @@ contract EthexLoto is Ownable {
         bytes6 bet = bytes6(params << 128);
         
         uint256 coefficient;
-        uint8 markedCount;
+        uint8 markedCount = getMarkedCount(bet);
+        uint256 houseEdge = getHouseEdge(markedCount);
         uint256 holdAmount;
         uint256 jackpotFee = msg.value * JACKPOT_PERCENT * PRECISION / 100 / PRECISION;
-        uint256 houseEdgeFee = msg.value * HOUSE_EDGE * PRECISION / 100 / PRECISION;
+        uint256 houseEdgeFee = msg.value * houseEdge * PRECISION / 100 / PRECISION;
         uint256 betAmount = msg.value - jackpotFee - houseEdgeFee;
         
         (coefficient, markedCount, holdAmount) = getHold(betAmount, bet);
         
-        require(msg.value * (100 - JACKPOT_PERCENT - HOUSE_EDGE) * (coefficient * 8 - 15 * markedCount) <= 9000 ether * markedCount);
+        require(msg.value * (100 - JACKPOT_PERCENT - houseEdge) * (coefficient * 8 - 15 * markedCount) <= 9000 ether * markedCount);
         
         require(
-            msg.value * (800 * coefficient - (JACKPOT_PERCENT + HOUSE_EDGE) * (coefficient * 8 + 15 * markedCount)) <= 1500 * markedCount * (address(this).balance - holdBalance));
+            msg.value * (800 * coefficient - (JACKPOT_PERCENT + houseEdge) * (coefficient * 8 + 15 * markedCount)) <= 1500 * markedCount * (address(this).balance - holdBalance));
         
         holdBalance += holdAmount;
         
@@ -265,6 +265,24 @@ contract EthexLoto is Ownable {
     
     function getLength() internal view returns (uint256) {
         return 1 + last - first;
+    }
+
+    function getMarkedCount(bytes6 bet) internal pure returns (uint8 markedCount) {
+        for (uint8 i = 0; i < bet.length; i++)
+            if (bet[i] <= 0x13)
+                markedCount++;
+    }
+
+    function getHouseEdge(uint8 markedCount) internal pure returns (uint256) {
+        require(markedCount > 0);
+
+        if (markedCount == 1)
+            return 12;
+
+        if (markedCount <= 3)
+            return 10;
+
+        return 8;
     }
     
     function getHold(uint256 amount, bytes6 bet) internal pure returns (uint256 coefficient, uint8 markedCount, uint256 holdAmount) {
